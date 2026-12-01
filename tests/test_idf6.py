@@ -62,6 +62,31 @@ class SourceFindings(unittest.TestCase):
         self.assertEqual(len(got), 2)
         self.assertIn("espressif/dp83848", got[1])
 
+    def test_priv_requires_mqtt(self):
+        src = tree({"main/CMakeLists.txt": "idf_component_register(SRCS app.c PRIV_REQUIRES mqtt)\n"})
+        got = idf6.source_findings(src, 6)
+        self.assertEqual(len(got), 1)
+        self.assertIn("espressif/mqtt", got[0])
+
+    def test_every_phy_that_left_idf6(self):
+        for call, registry in [("ip101", "ip101"), ("lan87xx", "lan87xx"), ("lan8720", "lan87xx"),
+                               ("rtl8201", "rtl8201"), ("ksz80xx", "ksz80xx"),
+                               ("ksz8041", "ksz80xx"), ("ksz8081", "ksz80xx")]:
+            src = tree({"main/eth.c": f"phy = esp_eth_phy_new_{call}(&phy_config);\n"})
+            got = idf6.source_findings(src, 6)
+            self.assertEqual(len(got), 1, call)
+            self.assertIn(f"espressif/{registry}", got[0])
+            declared = tree({"main/eth.c": f"phy = esp_eth_phy_new_{call}(&phy_config);\n",
+                             "main/idf_component.yml": f"dependencies:\n  espressif/{registry}: \"*\"\n"})
+            self.assertEqual(idf6.source_findings(declared, 6), [], call)
+            err = f"main/eth.c:9:11: error: implicit declaration of function 'esp_eth_phy_new_{call}'"
+            (hint,) = idf6.hints(err)
+            self.assertIn(f"espressif/{registry}", hint)
+
+    def test_generic_phy_is_quiet(self):
+        src = tree({"main/eth.c": "phy = esp_eth_phy_new_generic(&phy_config);\n"})
+        self.assertEqual(idf6.source_findings(src, 6), [])
+
     def test_build_trees_and_fetched_components_are_skipped(self):
         src = tree({"build/x.c": "#include \"mqtt_client.h\"\n",
                     "build-qemu/x.c": "#include \"mqtt_client.h\"\n",

@@ -12,8 +12,11 @@ own HINT is generic (the mqtt one says "the component may have moved").
     build/log/idf_py_std*_output_* files) and names the fix for each
     error it knows.
 
-Each entry was seen on a real 6.1.1 build (hive-fw #79: an MQTT target and
-an Ethernet target's QEMU build); add one the same way, from a log.
+mqtt and dp83848 were seen on a real 6.1.1 build (hive-fw #79: an MQTT
+target and an Ethernet target's QEMU build). The other PHY drivers moved
+with DP83848 to espressif/esp-eth-drivers, one registry component each
+(ip101, lan87xx, rtl8201, ksz80xx); their entries follow DP83848's, with
+the IDF 5 constructor names, alias macros included. Add one from a log.
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ MOVED = [
     {
         "name": "mqtt",
         "registry": "espressif/mqtt",
-        "source": re.compile(r'#\s*include\s*[<"]mqtt_client\.h[>"]|\bREQUIRES\b[^)]*\bmqtt\b'),
+        "source": re.compile(r'#\s*include\s*[<"]mqtt_client\.h[>"]|\b(?:PRIV_)?REQUIRES\b[^)]*\bmqtt\b'),
         "error": re.compile(r"Failed to resolve component 'mqtt'|mqtt_client\.h: No such file"),
         "fix": "the MQTT client left ESP-IDF 6 for the component registry: add "
                "`espressif/mqtt: \"*\"` under dependencies in main/idf_component.yml "
@@ -43,6 +46,27 @@ MOVED = [
                "open_eth needs no real PHY; its bring-up takes about 0.5 s longer)",
     },
 ]
+
+# The rest of IDF 5's PHY drivers, which left with DP83848: (component, the
+# chip it names, its IDF 5 constructors - an alias macro counts).
+_PHYS = [
+    ("ip101", "IP101", ("ip101",)),
+    ("lan87xx", "LAN87xx", ("lan87xx", "lan8720")),
+    ("rtl8201", "RTL8201", ("rtl8201",)),
+    ("ksz80xx", "KSZ80xx", ("ksz80xx", "ksz8041", "ksz8081")),
+]
+for _name, _chip, _calls in _PHYS:
+    _call = r"\besp_eth_phy_new_(?:" + "|".join(_calls) + ")"
+    MOVED.append({
+        "name": _name,
+        "registry": f"espressif/{_name}",
+        "source": re.compile(_call + r"\s*\("),
+        "error": re.compile(_call + r"\b"),
+        "fix": f"the {_chip} PHY driver left ESP-IDF 6: a board with that PHY adds "
+               f"`espressif/{_name}: \"*\"` to main/idf_component.yml (its "
+               f"constructor is esp_eth_phy_new_{_name}); a QEMU-only build calls "
+               "esp_eth_phy_new_generic(&phy_config) instead",
+    })
 
 SOURCES = ("*.c", "*.h", "*.cpp", "*.hpp", "CMakeLists.txt")
 SKIP = {"build", "managed_components", ".git"}
