@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootlog  # noqa: E402
 import fwlib  # noqa: E402
+import idf6  # noqa: E402
 
 
 def die(msg: str, code: int = 2) -> int:
@@ -158,6 +159,19 @@ def cmd_build(args: list[str]) -> int:
     rest = [a for a in rest if a not in ("--qemu", "--no-prepare")]
     env, pins = need_env(project)
     src = fwlib.src_dir(project, pins) if skip_prep else prepare(project, pins, env)
+    for line in idf6.source_findings(src, fwlib.idf_major(pins["idf"])):
+        print(f"fw: IDF {pins['idf']}: {line}", file=sys.stderr)
+    began = time.time()
+    rc = build_tree(env, src, pins, qemu, rest)
+    if rc:
+        bdir = src / ("build-qemu" if qemu and fwlib.qemu_variant(pins) else "build")
+        for fix in idf6.hints(idf6.build_output(bdir, began)):
+            print(f"fw: hint: {fix}", file=sys.stderr)
+    return rc
+
+
+def build_tree(env: dict, src: Path, pins: dict, qemu: bool, rest: list[str]) -> int:
+    """set-target on a fresh tree, then the board or QEMU build; idf.py's exit code."""
     if not (src / "build" / "CMakeCache.txt").is_file() and not (src / "sdkconfig").is_file():
         # A fresh tree: pick the target first, which also writes sdkconfig from sdkconfig.defaults.
         rc = run_idf(env, src, ["set-target", pins["target"]])

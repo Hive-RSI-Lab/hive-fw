@@ -88,7 +88,7 @@ work needs, in any order. `bin/fw help` lists them all. Each script in
 
 | command | what it does |
 |---|---|
-| `fw build [P] [--qemu] [--no-prepare]` | Runs `prepare`, then `idf.py set-target <target>` on a fresh tree, then `idf.py build`. The IDF's environment is computed from `idf_tools.py export`, without sourcing `export.sh`. |
+| `fw build [P] [--qemu] [--no-prepare]` | Runs `prepare`, then `idf.py set-target <target>` on a fresh tree, then `idf.py build`. The IDF's environment is computed from `idf_tools.py export`, without sourcing `export.sh`. On IDF 6 or later it first names any part the sources use that IDF 6 moved to the component registry (the MQTT client; the DP83848, IP101, LAN87xx, RTL8201 and KSZ80xx PHY drivers) without its `idf_component.yml` dependency, and after a failed build it names the fix for each such error it finds in idf.py's log (`scripts/idf6.py`). |
 | `fw idf [P] -- ARGS` | Any `idf.py` command with the right environment: `size-components`, `fullclean`, `-D SDKCONFIG_DEFAULTS=... reconfigure`. |
 | `eval "$(fw env [P])"` | Puts `IDF_PATH`, `PATH` and `FW_QEMU` in your shell, for scripts of your own. |
 | `fw host-test [P]` | The project's unit tests on the host. Runs the `host_tests` dir's executable `run`, its `CMakeLists.txt` (cmake and ctest), its `Makefile` (`make test` if it has that target, else its default; `FW_UNITY=...` passed), or else each `test_*.c` as one program, built with gcc, ASan and UBSan against the vendored Unity. A test file names its sources in header lines: `// fw-src: main/volume.c`, `// fw-inc: main`, `// fw-cflags: -DX`. Don't set `"host_tests": "."` in an IDF project: the project's own `CMakeLists.txt` is IDF's, so the runner takes it and fails; use a subdirectory such as `test/host`. Keep host builds in their own dir (`build-host/`), not `build/`: `idf.py` refuses a `build/` that has no CMake cache of its own. |
@@ -150,7 +150,9 @@ port 80 (`"http_port"` for another). It needs two things:
   needs that in `qemu.sdkconfig`. Firmware that brings up Ethernet through
   the EMAC (any RMII PHY: LAN8720, IP101, RTL8201, KSZ80xx) needs no change.
   `"eth": "emac"` sets `CONFIG_ETH_USE_OPENETH` and links a shim (below)
-  that hands those constructors IDF's open_eth MAC and DP83848 driver. The
+  that hands those constructors IDF's open_eth MAC and DP83848 driver (on
+  IDF 6, which moved DP83848 to the component registry, the generic PHY
+  driver, which QEMU's PHY answers just as well). The
   firmware still has to be told it has Ethernet, in its own way. For
   squeezelite that's an NVS setting (below); the pins mean nothing to QEMU.
 
