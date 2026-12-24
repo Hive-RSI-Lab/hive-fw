@@ -84,12 +84,20 @@ def install_qemu(prefix: Path) -> Path:
 
 def unpack_deb_libs(deb: Path, lib: Path) -> None:
     """The shared libraries out of a .deb (an ar archive holding data.tar.*),
-    flat into lib/."""
+    flat into lib/. Ubuntu packs data.tar with zstd, which tarfile reads only
+    from python 3.14, so dpkg-deb unpacks it wherever there is one."""
     lib.mkdir(parents=True, exist_ok=True)
     work = deb.parent / "deb"
     work.mkdir()
-    subprocess.run(["ar", "x", str(deb)], cwd=work, check=True)
-    data = next(work.glob("data.tar.*"))
+    if shutil.which("dpkg-deb"):
+        data = work / "data.tar"
+        with open(data, "wb") as f:
+            subprocess.run(["dpkg-deb", "--fsys-tarfile", str(deb)], stdout=f, check=True)
+    else:
+        subprocess.run(["ar", "x", str(deb)], cwd=work, check=True)
+        data = next(work.glob("data.tar.*"))
+        if data.suffix == ".zst" and sys.version_info < (3, 14):
+            raise RuntimeError(f"needs dpkg-deb, or python 3.14, to unpack {deb.name} (zstd)")
     with tarfile.open(data) as tf:
         for m in tf.getmembers():
             if ".so" in Path(m.name).name and (m.isfile() or m.issym()):
@@ -189,6 +197,7 @@ def fill_submodules(repo: Path) -> None:
 
 
 def install_idf(prefix: Path, idf: str, targets: str) -> Path:
+    uv()  # it builds the IDF's python below: say it's missing before the big downloads
     src = prefix / f"esp-idf-{idf}"
     tools = prefix / "espressif"
     if not (src / "tools" / "idf_tools.py").is_file():

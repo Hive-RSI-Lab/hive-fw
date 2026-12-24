@@ -15,26 +15,61 @@ import fwlib
 import setup
 
 
+def deb(t: Path, comp: str) -> Path:
+    """A .deb with a library, its link and a README in data.tar, packed as comp."""
+    root = t / "root" / "usr" / "lib" / "x86_64-linux-gnu"
+    root.mkdir(parents=True)
+    (root / "libslirp.so.0.4.0").write_bytes(b"ELF")
+    (root / "libslirp.so.0").symlink_to("libslirp.so.0.4.0")
+    (t / "root" / "usr" / "share").mkdir()
+    (t / "root" / "usr" / "share" / "README").write_text("x")
+    (t / "control").write_text("Package: x\n")
+    (t / "debian-binary").write_text("2.0\n")
+    members = [t / "debian-binary"]
+    for name, src, arc in (("control", t / "control", "./control"), ("data", t / "root", ".")):
+        tar = t / f"{name}.tar"
+        with tarfile.open(tar, "w") as tf:
+            tf.add(src, arcname=arc)
+        subprocess.run([comp, "-q", str(tar)], check=True)
+        members.append(next(t.glob(f"{name}.tar.*")))
+    pkg = t / "pkg" / "x.deb"
+    pkg.parent.mkdir()
+    subprocess.run(["ar", "rc", str(pkg), *map(str, members)], check=True)
+    return pkg
+
+
 @unittest.skipUnless(shutil.which("ar"), "no ar")
 class Deb(unittest.TestCase):
-    def test_unpacks_shared_libs_flat(self):
-        t = Path(tempfile.mkdtemp())
-        root = t / "root" / "usr" / "lib" / "x86_64-linux-gnu"
-        root.mkdir(parents=True)
-        (root / "libslirp.so.0.4.0").write_bytes(b"ELF")
-        (root / "libslirp.so.0").symlink_to("libslirp.so.0.4.0")
-        (t / "root" / "usr" / "share").mkdir()
-        (t / "root" / "usr" / "share" / "README").write_text("x")
-        with tarfile.open(t / "data.tar.xz", "w:xz") as tf:
-            tf.add(t / "root", arcname=".")
-        (t / "debian-binary").write_text("2.0\n")
-        pkg = t / "pkg" / "x.deb"
-        pkg.parent.mkdir()
-        subprocess.run(["ar", "rc", str(pkg), str(t / "debian-binary"), str(t / "data.tar.xz")], check=True)
-        lib = t / "lib"
+    def check(self, pkg: Path) -> None:
+        lib = pkg.parent.parent / "lib"
         setup.unpack_deb_libs(pkg, lib)
         self.assertEqual(sorted(p.name for p in lib.iterdir()), ["libslirp.so.0", "libslirp.so.0.4.0"])
         self.assertEqual((lib / "libslirp.so.0").read_bytes(), b"ELF")
+
+    @unittest.skipUnless(shutil.which("xz"), "no xz")
+    def test_unpacks_shared_libs_flat(self):
+        self.check(deb(Path(tempfile.mkdtemp()), "xz"))
+
+    @unittest.skipUnless(shutil.which("xz"), "no xz")
+    def test_unpacks_without_dpkg_deb(self):
+        which = shutil.which
+        with mock.patch.object(setup.shutil, "which", lambda c: None if c == "dpkg-deb" else which(c)):
+            self.check(deb(Path(tempfile.mkdtemp()), "xz"))
+
+    @unittest.skipUnless(shutil.which("zstd") and shutil.which("dpkg-deb"), "no zstd or dpkg-deb")
+    def test_unpacks_zstd_on_any_python(self):
+        """Ubuntu's own packing. tarfile reads zstd only from python 3.14, so
+        here it is refused, as an older python refuses it."""
+        pkg, real = deb(Path(tempfile.mkdtemp()), "zstd"), tarfile.open
+
+        def older(name, *a, **k):
+            with open(name, "rb") as f:
+                if f.read(4) == b"\x28\xb5\x2f\xfd":
+                    raise tarfile.ReadError("file could not be opened successfully")
+            return real(name, *a, **k)
+
+        with mock.patch.object(setup.tarfile, "open", older):
+            self.check(pkg)
 
 
 def git(*args, cwd=None):
@@ -148,6 +183,18 @@ class Pins(unittest.TestCase):
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(setup.main([str(d), "--prefix", str(d / "p"), "--no-qemu"]), 0)
         self.assertEqual(calls, [("v4.4.8", "esp32s3")])
+
+
+class Uv(unittest.TestCase):
+    def test_missing_uv_is_said_before_any_download(self):
+        runs = []
+        with mock.patch.object(setup.shutil, "which", lambda c: None), \
+             mock.patch.object(setup.os.path, "exists", lambda p: False), \
+             mock.patch.object(setup.subprocess, "run", lambda *a, **k: runs.append(a)), \
+             mock.patch.object(setup, "log", lambda msg: None):
+            with self.assertRaisesRegex(RuntimeError, "needs uv"):
+                setup.install_idf(Path(tempfile.mkdtemp()), "v4.4.8", "esp32")
+        self.assertEqual(runs, [])
 
 
 class Cli(unittest.TestCase):
