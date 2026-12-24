@@ -18,7 +18,8 @@ work needs, in any order. `bin/fw help` lists them all. Each script in
   env (built on a uv python: 3.10 for IDF 4.x, 3.12 for 5.x and later), and
   Espressif's QEMU with the one library it needs that the host lacks
   (libslirp, from Ubuntu's .deb, checked by sha256). It skips anything a
-  root already has.
+  root already has. The host needs git, `uv` (checked before anything is
+  downloaded), and `dpkg-deb` or python 3.14 for that .deb.
   - The roots are searched in this order: `$FW_TOOLS`, `/hive/tools/fw` (the
     Hive's shared folder, read-only to you), then `$FW_HOME` (default
     `~/.cache/fw`).
