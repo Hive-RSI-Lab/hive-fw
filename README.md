@@ -1,6 +1,7 @@
 # hive-fw
 
-The fw module lets Hive agents build, test and boot ESP32 firmware written
+The fw module is for [the Hive](https://github.com/ihsan-sa/hive), open-source software that runs a team of AI agents on your own computer.
+It lets the agents build, test and boot ESP32 firmware written
 with ESP-IDF, so a hardware project gets its firmware alongside its boards.
 It is a handful of small commands that agents combine as they need, not a
 pipeline.
